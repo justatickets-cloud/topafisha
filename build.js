@@ -1597,7 +1597,7 @@ function loadGuides(shows) {
     const slug = guideSlug(meta, f);
     const r = parseRelated(meta.related);
     const ids = new Set(), genres = {};
-    if (r) shows.forEach(s => { if (relatedMatch(r, s)) { ids.add(String(s.id)); const g = categorySlug(s.section); genres[g] = (genres[g] || 0) + 1; } });
+    if (r && (r.secs || r.nameRe || r.descRe || r.folder)) shows.forEach(s => { if (relatedMatch(r, s)) { ids.add(String(s.id)); const g = categorySlug(s.section); genres[g] = (genres[g] || 0) + 1; } });
     return { slug, url: '/magazine/' + slug + '/', title: meta.title || slug, date: meta.date || '', r, ids, genres };
   });
   return GUIDES.length;
@@ -1629,16 +1629,21 @@ function moreGuidesBlock(slug) {
 function relatedBlock(meta, shows) {
   const r = parseRelated(meta.related);
   if (!r) return '';
-  const today = ymdStr(israelToday());
+  // min=N: только даты через N дней и позже (ранняя покупка)
+  const today = r.min ? ymdStr(addDays(israelToday(), +r.min)) : ymdStr(israelToday());
+  const h2 = r.min ? 'Стоит купить заранее' : 'Скоро в афише';
   const live = z => z.date >= today && !seanceSoldOut(z) && (!r.city || z.city === r.city);
   const hits = (shows || []).filter(s => {
     if (!s._url) return false;
     if (!relatedMatch(r, s)) return false;
     return (s.Seances || []).some(live);
   }).map(s => ({ s, next: (s.Seances || []).filter(live).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)) }))
-    .sort((a, b) => a.next[0].date.localeCompare(b.next[0].date)).slice(0, 10);
+    .sort((a, b) => a.next[0].date.localeCompare(b.next[0].date))
+    // для ранней покупки: одно мероприятие на дату и не больше 2 на категорию
+    .filter(function (x) { if (!r.min) return true; const d = x.next[0].date, c = x.s.section; if (this.d.has(d) || (this.c[c] || 0) >= 2) return false; this.c[c] = (this.c[c] || 0) + 1; this.d.add(d); return true; }, { d: new Set(), c: {} })
+    .slice(0, 10);
   const more = meta.more ? `<p><a href="${esc(meta.more)}">Все мероприятия по теме в афише ›</a></p>` : '';
-  if (!hits.length) return `<h2>Скоро в афише</h2><p>Сейчас в афише нет ближайших мероприятий по этой теме. Афиша обновляется каждый день.</p>${more}`;
+  if (!hits.length) return `<h2>${h2}</h2><p>Сейчас в афише нет ближайших мероприятий по этой теме. Афиша обновляется каждый день.</p>${more}`;
   const dd = x => String(x || '').replace(/(\d)\s*[—–]\s*(\d)/g, '$1/$2').replace(/\s+[—–-]\s+|\s*[—–]\s*/g, ', ');  // בלי מקפים בתוכן (שמות מהפיד)
   const items = hits.map(({ s, next }) => {
     const z = next[0];
@@ -1646,20 +1651,20 @@ function relatedBlock(meta, shows) {
     const extra = n > 0 ? ` · и ещё ${n} ${n % 10 === 1 && n % 100 !== 11 ? 'дата' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'даты' : 'дат')}` : '';
     return `<li><a href="${esc(s._url)}"><strong>${escText(dd(s.name))}</strong></a> · ${formatDate(z.date)}${z.city ? ', ' + escText(z.city) : ''}${z.hall ? ' · ' + escText(dd(z.hall)) : ''}${extra}</li>`;
   }).join('\n');
-  return `<h2>Скоро в афише</h2><p>Ближайшие мероприятия по теме, по дате. Список обновляется каждый день.</p><ul>${items}</ul>${more}`;
+  return `<h2>${h2}</h2><p>${r.min ? `Мероприятия через ${r.min} дней и позже, по дате. Список обновляется каждый день.` : 'Ближайшие мероприятия по теме, по дате. Список обновляется каждый день.'}</p><ul>${items}</ul>${more}`;
 }
 
 // תאריך עדכון אמיתי למדריכי המגזין: נשמר hash של רשימת "בקרוב בלוח" לכל כתבה.
 // כשהרשימה משתנה, dateModified הוא היום. הקובץ נכתב רק עם MAG_STATE_WRITE=1 (ב-Action של סנכרון הפיד).
 const MAG_STATE_FILE = path.join(__dirname, 'content', 'magazine-modified.json');
 let MAG_STATE = null, MAG_STATE_DIRTY = false;
-function magModified(slug, published, block) {
+function magModified(slug, published, block, baseline) {
   if (!MAG_STATE) { try { MAG_STATE = JSON.parse(fs.readFileSync(MAG_STATE_FILE, 'utf8')); } catch (e) { MAG_STATE = {}; } }
   const h = require('crypto').createHash('md5').update(block).digest('hex').slice(0, 12);
   const prev = MAG_STATE[slug];
   let d;
   if (prev && prev.h === h) d = prev.d;
-  else { d = prev ? ymdStr(israelToday()) : published; MAG_STATE[slug] = { h, d }; MAG_STATE_DIRTY = true; }
+  else { d = prev ? ymdStr(israelToday()) : (baseline || published); MAG_STATE[slug] = { h, d }; MAG_STATE_DIRTY = true; }
   return d > published ? d : published;
 }
 function saveMagState() {
@@ -1803,7 +1808,6 @@ function venuesSeatingGuide() {
     schemaType: 'Article',
     title: 'Гид по залам: как выбрать места в залах Израиля',
     description: 'Как выбрать места на концерте или спектакле: первые ряды, центр зала или балкон, и залы Израиля с самой большой афишей.',
-    updated: ymdStr(israelToday()),
     date: '2026-08-15',
     author: BRAND.nameHe,
     image,
@@ -1941,7 +1945,6 @@ ${grid2027}
     title: 'Фестивали и главные события 2027 года: календарь и билеты',
     description: 'Фестивали и главные события 2027 года в Израиле: обзор по сезонам, все мероприятия года с датами и билетами, советы по покупке.',
     date: '2026-08-31',
-    updated: ymdStr(israelToday()),
     author: BRAND.nameHe,
     image,
     bodyHtml,
@@ -2036,7 +2039,6 @@ ${list(standup)}
     title: 'Лучшие концерты и события 2027 года: полный гид по культурному сезону',
     description: `Концерты и события 2027 в Израиле: ${all.length} ${ruPlural(all.length, 'мероприятие', 'мероприятия', 'мероприятий')} по категориям, балет, концерты, театр, классика, джаз и детские спектакли, с датами, залами и билетами.`,
     date: '2026-08-31',
-    updated: ymdStr(israelToday()),
     author: BRAND.nameHe,
     image: featured ? featured.s.image : '',
     bodyHtml,
@@ -2044,7 +2046,7 @@ ${list(standup)}
 }
 
 // Вечнозелёная страница вопросов и ответов (FAQ) — на основе официальных правил кассы
-function faqArticle() {
+function faqArticle(shows) {
   const faq = [
     { q: 'Когда и как я получу билеты после заказа?', a: `На большинство мероприятий билеты электронные, со штрихкодом. Сразу после оплаты на указанный email приходит подтверждение заказа с кнопкой «Ваши билеты», при этом сами штрихкоды открываются в день мероприятия. Кроме того, за день до мероприятия ссылка на электронные билеты приходит SMS-сообщением на телефон, указанный в заказе. В любой момент билеты можно открыть и в разделе «Мои заказы» на сайте кассы. Физический самовывоз не требуется.` },
     { q: 'Как заказать и оплатить, можно ли разбить на платежи?', a: `На странице мероприятия нажмите «Купить билеты». Есть два вида билетов: с местами, где вы выбираете кресло на схеме зала, или свободные, где вы выбираете количество билетов. Оплата возможна кредитной картой на сайте или по телефону, а также наличными в банке или банковским переводом. Страница оплаты надёжно защищена и зашифрована, а данные карты не сохраняются в системе. Оплату кредитной картой можно разбить на беспроцентные платежи.` },
@@ -2068,7 +2070,7 @@ ${faq.map(f => `<details class="faq-item"><summary>${escText(f.q)}</summary><div
     date: '2026-08-20',
     author: BRAND.nameHe,
     image: '',
-    bodyHtml,
+    bodyHtml: bodyHtml + relatedBlock({ related: 'min=30' }, shows),
   };
 }
 
@@ -2118,11 +2120,19 @@ ${grid}`;
 
 function buildMagazine(shows) {
   const mdArticles = loadMdArticles(shows);
+  const generated = [hanukkah2026Article(shows), sukkot2026Article(shows), weekendArticle(shows), familyWeekendArticle(shows), venuesSeatingGuide(), festivals2027Article(shows),mustSee2027Article(shows), faqArticle(shows)].filter(Boolean);
+  // гиды из фида: дата обновления по изменению набора ссылок (как в md-статьях)
+  generated.forEach(a => {
+    if (a.schemaType !== 'Article' || a.updated) return;
+    const links = [...new Set((a.bodyHtml.match(/href="[^"]+"/g) || []))].sort().join('|');
+    const m = magModified(a.slug, a.date, links, ymdStr(israelToday()));
+    if (m > a.date) a.updated = m;
+  });
   saveMagState();
-  const generated = [hanukkah2026Article(shows), sukkot2026Article(shows), weekendArticle(shows), familyWeekendArticle(shows), venuesSeatingGuide(), festivals2027Article(shows),mustSee2027Article(shows), faqArticle()].filter(Boolean);
   const genSlugs = new Set(generated.map(a => a.slug));
   let articles = [...generated, ...mdArticles.filter(a => !genSlugs.has(a.slug))];
-  articles.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  const lastDate = a => a.updated || a.date || '';
+  articles.sort((a, b) => String(lastDate(b)).localeCompare(String(lastDate(a))));
 
   const used = new Set();
   articles.forEach(a => {
@@ -2141,7 +2151,7 @@ function buildMagazine(shows) {
     <article class="mag-card">
       <a class="mag-card-media" href="${esc(a.url)}">${a.image ? `<img loading="lazy" src="${esc(a.image)}" alt="${esc(a.title)}">` : ''}</a>
       <div class="mag-card-body">
-        <span class="mag-card-date">${formatDate(a.date)}</span>
+        <span class="mag-card-date">${a.updated ? 'Обновлено ' + formatDate(a.updated) : formatDate(a.date)}</span>
         <h3 class="mag-card-title"><a href="${esc(a.url)}">${escText(a.title)}</a></h3>
         <p class="mag-card-desc">${escText(a.description)}</p>
         <a class="mag-card-link" href="${esc(a.url)}">Читать далее ›</a>
