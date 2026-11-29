@@ -1649,18 +1649,42 @@ function relatedBlock(meta, shows) {
   return `<h2>Скоро в афише</h2><p>Ближайшие мероприятия по теме, по дате. Список обновляется каждый день.</p><ul>${items}</ul>${more}`;
 }
 
+// תאריך עדכון אמיתי למדריכי המגזין: נשמר hash של רשימת "בקרוב בלוח" לכל כתבה.
+// כשהרשימה משתנה, dateModified הוא היום. הקובץ נכתב רק עם MAG_STATE_WRITE=1 (ב-Action של סנכרון הפיד).
+const MAG_STATE_FILE = path.join(__dirname, 'content', 'magazine-modified.json');
+let MAG_STATE = null, MAG_STATE_DIRTY = false;
+function magModified(slug, published, block) {
+  if (!MAG_STATE) { try { MAG_STATE = JSON.parse(fs.readFileSync(MAG_STATE_FILE, 'utf8')); } catch (e) { MAG_STATE = {}; } }
+  const h = require('crypto').createHash('md5').update(block).digest('hex').slice(0, 12);
+  const prev = MAG_STATE[slug];
+  let d;
+  if (prev && prev.h === h) d = prev.d;
+  else { d = prev ? ymdStr(israelToday()) : published; MAG_STATE[slug] = { h, d }; MAG_STATE_DIRTY = true; }
+  return d > published ? d : published;
+}
+function saveMagState() {
+  if (!process.env.MAG_STATE_WRITE || !MAG_STATE_DIRTY) return;
+  const sorted = {}; Object.keys(MAG_STATE).sort().forEach(k => { sorted[k] = MAG_STATE[k]; });
+  fs.writeFileSync(MAG_STATE_FILE, JSON.stringify(sorted, null, 1) + '\n', 'utf8');
+}
+
 function loadMdArticles(shows) {
   const dir = path.join(__dirname, 'content', 'magazine');
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir).filter(f => f.endsWith('.md')).map(f => {
     const { meta, body } = parseFrontmatter(fs.readFileSync(path.join(dir, f), 'utf8'));
     const slug0 = guideSlug(meta, f);
-    const bodyHtml = mdToHtml(body) + relatedBlock(meta, shows) + moreGuidesBlock(slug0);
+    const rel = relatedBlock(meta, shows);
+    const bodyHtml = mdToHtml(body) + rel + moreGuidesBlock(slug0);
+    const date = meta.date || new Date().toISOString().slice(0, 10);
+    const modified = rel ? magModified(slug0, date, rel) : date;
     return {
       slug: slug0,
       title: meta.title || 'Без названия',
       description: meta.description || stripTags(bodyHtml).slice(0, 155),
-      date: meta.date || new Date().toISOString().slice(0, 10),
+      date,
+      updated: modified > date ? modified : undefined,
+      schemaType: 'Article',
       author: meta.author || BRAND.nameHe,
       image: meta.image || '',
       bodyHtml,
@@ -2094,6 +2118,7 @@ ${grid}`;
 
 function buildMagazine(shows) {
   const mdArticles = loadMdArticles(shows);
+  saveMagState();
   const generated = [hanukkah2026Article(shows), sukkot2026Article(shows), weekendArticle(shows), familyWeekendArticle(shows), venuesSeatingGuide(), festivals2027Article(shows),mustSee2027Article(shows), faqArticle()].filter(Boolean);
   const genSlugs = new Set(generated.map(a => a.slug));
   let articles = [...generated, ...mdArticles.filter(a => !genSlugs.has(a.slug))];

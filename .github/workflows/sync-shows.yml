@@ -30,15 +30,18 @@ jobs:
       - name: Archive enriched shows (ended pages stay, no 404)
         run: node archive-shows.js
 
+      - name: 📅 Track magazine list changes (dateModified)
+        run: MAG_STATE_WRITE=1 node build.js > /dev/null
+
       - name: Commit & Push Changes
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
 
-          if git diff --quiet shows.json content/archive; then
+          if git diff --quiet shows.json content/archive content/magazine-modified.json; then
             echo "No changes found in shows.json. Skipping commit."
           else
-            git add shows.json content/archive
+            git add shows.json content/archive content/magazine-modified.json
             git commit -m "chore: auto-sync shows feed"
             git push origin main
           fi
