@@ -18,7 +18,7 @@ const BRAND = {
   affiliateBase: 'https://top.kassa.co.il', // база покупки (партнёр Bravo)
   tagline: 'Куда пойти в Израиле',
   role: 'ТОП Афиша помогает выбрать, куда пойти, а билеты покупают в официальной кассе.',
-  identity: 'Гид по культурной жизни Израиля на русском языке: концерты, спектакли и события по датам и городам, а также журнал.', // משפט הזהות: אותו נוסח בדף הבית, באודות, בפוטר, בסכמה וב-llms.txt
+  identity: 'Гид по культурной жизни Израиля на русском языке: концерты, спектакли, стендап и другие события по датам и городам, а также журнал.', // משפט הזהות: אותו נוסח בדף הבית, באודות, בפוטר, בסכמה וב-llms.txt
   altSite: 'https://idir.co.il',       // сайт на иврите (переключатель языка)
   email: 'contact@topafisha.co.il',
   outDir: path.join(__dirname, 'dist'),
@@ -2612,6 +2612,12 @@ function buildIndex(shows) {
     <div class="search-box">
       <input id="q" type="search" placeholder="Поиск мероприятия, артиста или категории…" autocomplete="off" aria-label="Поиск мероприятия">
     </div>
+    <div class="date-quick" role="group" aria-label="Быстрый выбор даты">
+      <button type="button" class="chip" data-filter="date" data-value="today" aria-pressed="false">Сегодня</button>
+      <button type="button" class="chip" data-filter="date" data-value="tomorrow" aria-pressed="false">Завтра</button>
+      <button type="button" class="chip" data-filter="date" data-value="weekend" aria-pressed="false" title="С четверга по субботу">Выходные</button>
+      <button type="button" class="chip" data-filter="date" data-value="this-month" aria-pressed="false" title="Ближайший месяц">30 дней</button>
+    </div>
   </div>
 </section>
 
@@ -2641,6 +2647,7 @@ function buildIndex(shows) {
       <div class="chips" id="date-chips">
         <button class="chip is-active" data-filter="date" data-value="all">Все</button>
         <button class="chip" data-filter="date" data-value="today">Сегодня</button>
+        <button class="chip" data-filter="date" data-value="tomorrow">Завтра</button>
         <button class="chip" data-filter="date" data-value="weekend">Ближайшие выходные (чт–сб)</button>
         <button class="chip" data-filter="date" data-value="next-7">Ближайшие 7 дней</button>
         <button class="chip" data-filter="date" data-value="this-month">Ближайший месяц</button>
@@ -3325,6 +3332,9 @@ img{max-width:100%;display:block}
 .search-box{max-width:560px;margin-inline:auto}
 .search-box input{width:100%;padding:16px 20px;border-radius:16px;border:1px solid var(--line);
   background:var(--card);font-family:inherit;font-size:17px;box-shadow:var(--shadow-sm);outline:none}
+.date-quick{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:14px}
+.date-quick .chip{padding:9px 16px}
+@media(max-width:480px){.date-quick{gap:6px}.date-quick .chip{padding:9px 11px;font-size:13px}}
 .search-box input:focus{border-color:var(--plum);box-shadow:0 0 0 4px rgba(109,31,75,.12)}
 
 /* filters */
@@ -3362,7 +3372,7 @@ img{max-width:100%;display:block}
   .filters-done{display:block;width:100%}
   .results-head{scroll-margin-top:76px}
 }
-.results-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:18px;gap:12px;flex-wrap:wrap}
+.results-head{scroll-margin-top:84px;display:flex;align-items:baseline;justify-content:space-between;margin-bottom:18px;gap:12px;flex-wrap:wrap}
 .section-title{font-size:24px;margin:0;font-weight:800}
 .hero-title small{display:block;font-size:.5em;font-weight:700;line-height:1.35;margin-top:12px;color:var(--plum)}
 #grid{grid-auto-flow:dense}
@@ -3804,6 +3814,7 @@ const APP_JS = `(function(){
     var now=new Date(); now.setHours(0,0,0,0);
     var today=ymd(now);
     if(mode==='today') return dates.indexOf(today)>-1;
+    if(mode==='tomorrow') return dates.indexOf(ymd(addDays(now,1)))>-1;
     if(mode==='next-7'||mode==='this-month'){
       var end=ymd(addDays(now, mode==='next-7'?6:29));
       return dates.some(function(d){return d>=today && d<=end;});
@@ -3841,6 +3852,9 @@ const APP_JS = `(function(){
     });
     if(countEl) countEl.textContent='Найдено: '+matched;
     if(emptyEl) emptyEl.hidden=matched>0;
+    [].forEach.call(document.querySelectorAll('.date-quick .chip'),function(c){
+      c.setAttribute('aria-pressed', c.getAttribute('data-value')===state.date?'true':'false');
+    });
     var hm=document.getElementById('home-mag');
     if(hm) hm.hidden=!!(t||state.section||state.city||state.venue||(state.date&&state.date!=='all'));
     if(loadMoreWrap){
@@ -3884,6 +3898,8 @@ const APP_JS = `(function(){
     chip.addEventListener('click',function(){
       var f=chip.getAttribute('data-filter');
       var v=chip.getAttribute('data-value');
+      var quick=!!chip.closest('.date-quick');
+      if(quick && state.date===v) v='all'; // לחיצה חוזרת על כפתור מהיר מבטלת את הסינון
       state[f]=v;
       if(f==='city'){
         syncCityUI(v);
@@ -3891,10 +3907,14 @@ const APP_JS = `(function(){
         syncVenueUI(v);
       } else {
         [].slice.call(document.querySelectorAll('.chip[data-filter="'+f+'"]')).forEach(function(c){
-          c.classList.toggle('is-active', c===chip);
+          c.classList.toggle('is-active', c.getAttribute('data-value')===v);
         });
       }
       apply();
+      if(quick && v!=='all'){
+        var head=document.querySelector('.results-head');
+        if(head) head.scrollIntoView({block:'start'});
+      }
     });
   });
 
@@ -3959,6 +3979,8 @@ const APP_JS = `(function(){
   });
   panel.addEventListener('click',function(){setTimeout(sync,0);});
   panel.addEventListener('change',function(){setTimeout(sync,0);});
+  var quickRow=document.querySelector('.date-quick');
+  if(quickRow) quickRow.addEventListener('click',function(){setTimeout(sync,0);});
   sync();
 })();`;
 
