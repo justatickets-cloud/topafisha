@@ -16,7 +16,9 @@ const BRAND = {
   nameEn: 'TopAfisha',
   domain: 'https://topafisha.co.il',   // основной домен
   affiliateBase: 'https://top.kassa.co.il', // база покупки (партнёр Bravo)
-  tagline: 'Все мероприятия в одном месте',
+  tagline: 'Куда пойти в Израиле',
+  role: 'ТОП Афиша помогает выбрать, куда пойти, а билеты покупают в официальной кассе.',
+  identity: 'Гид по культурной жизни Израиля на русском языке: концерты, спектакли и события по датам и городам, а также журнал.', // משפט הזהות: אותו נוסח בדף הבית, באודות, בפוטר, בסכמה וב-llms.txt
   altSite: 'https://idir.co.il',       // сайт на иврите (переключатель языка)
   email: 'contact@topafisha.co.il',
   outDir: path.join(__dirname, 'dist'),
@@ -409,8 +411,8 @@ function siteHeader(alt = '') {
     </a>
     <nav class="top-nav">
       <a href="/" class="nav-home">Все мероприятия</a>
-      <a href="/артисты/">Артисты</a>
       <a href="/magazine/">Журнал</a>
+      <a href="/артисты/">Артисты</a>
       <a href="${esc(alt || BRAND.altSite + '/')}" class="lang-switch" hreflang="he" lang="he" title="עברית">עברית</a>
     </nav>
   </div>
@@ -425,7 +427,7 @@ function siteFooter() {
     <div class="footer-col footer-about">
       <div class="foot-brand">${escText(BRAND.nameHe)} · ${escText(BRAND.nameEn)}</div>
       <p class="foot-desc">
-        Портал культуры и событий Израиля. У нас вы найдёте билеты на концерты, театральные спектакли, стендап, фестивали и детские представления по всей стране, с актуальным расписанием в реальном времени и безопасной покупкой.
+        ${escText(BRAND.identity)} ${escText(BRAND.role)} Расписание и цены обновляются оттуда же.
       </p>
     </div>
 
@@ -589,7 +591,7 @@ function buildStaticPages() {
     'О нас | ТОП Афиша',
     'ТОП Афиша, русскоязычный гид по концертам, спектаклям и культурным событиям Израиля: кто мы, что есть на сайте и как проходит покупка билетов через кассу Bravo.',
     'О ТОП Афише',
-    `<p class="static-lead">Добро пожаловать в <strong>ТОП Афишу</strong>, русскоязычный гид по концертам, спектаклям и культурным событиям Израиля.</p>
+    `<p class="static-lead">Добро пожаловать в <strong>ТОП Афишу</strong>. ${escText(BRAND.identity)}</p>
 <p>Наша команда работает в сфере культурных мероприятий и билетов больше десяти лет (с 2012 года) и внимательно следит за сценой в Израиле и за рубежом. Этот опыт мы собрали в одной простой и понятной платформе, чтобы навести порядок в афише и помочь вам выбрать, куда пойти.</p>
 
 <h2>Что мы делаем и зачем создан сайт</h2>
@@ -678,7 +680,7 @@ function buildStaticPages() {
     'О портале ТОП Афиша и способы связи по вопросам, предложениям и обращениям.',
     'Контакты и о нас',
     `<h2>О ТОП Афиша</h2>
-<p>ТОП Афиша — это портал культуры и событий, объединяющий в одном месте ведущие концерты, спектакли и мероприятия Израиля. Наша цель — помочь пользователям найти подходящее событие, увидеть актуальные даты и цены и легко перейти к покупке билетов на защищённом сайте продаж.</p>
+<p>${escText(BRAND.identity)} Мы хотим помочь пользователям найти подходящее событие, увидеть актуальные даты и цены и легко перейти к покупке билетов на защищённом сайте продаж.</p>
 <p>Портал регулярно обновляется новыми мероприятиями и дополнительными датами, чтобы вы всегда находили актуальную информацию.</p>
 
 <h2>Связаться с нами</h2>
@@ -2154,7 +2156,7 @@ function buildMagazine(shows) {
 
   articles.forEach(magArticlePage);
 
-  const cardsHtml = articles.map(a => `
+  const magCard = a => `
     <article class="mag-card">
       <a class="mag-card-media" href="${esc(a.url)}">${a.image ? `<img loading="lazy" src="${esc(a.image)}" alt="${esc(a.title)}">` : ''}</a>
       <div class="mag-card-body">
@@ -2163,13 +2165,21 @@ function buildMagazine(shows) {
         <p class="mag-card-desc">${escText(a.description)}</p>
         <a class="mag-card-link" href="${esc(a.url)}">Читать далее ›</a>
       </div>
-    </article>`).join('\n');
+    </article>`;
+  // חלוקת עמוד המגזין: מדריכים, ילדים ומשפחה, ומה קורה בקרוב (כתבות עם תאריך או לוח)
+  const magGroupOf = a => /детск|ханука|суккот/.test(a.slug) ? 'kids' : /202\d|выходн/.test(a.slug) ? 'soon' : 'guides';
+  const magGroups = [['guides', 'Статьи и гиды'], ['kids', 'Дети и семья'], ['soon', 'Скоро в Израиле']]
+    .map(([id, name]) => ({ id, name, list: articles.filter(a => magGroupOf(a) === id) })).filter(g => g.list.length);
+  articles.forEach(a => { a.evergreen = magGroupOf(a) !== 'soon' && a.schemaType === 'Article' && !/частые-вопросы/.test(a.slug); });
   const idxBody = `
 <article class="hub mag-index">
   <div class="wrap">
     <nav class="breadcrumb"><a href="/">Главная</a> <span>›</span> <span class="current">Журнал</span></nav>
     <h1 class="hub-title">Журнал культуры и досуга</h1>
     <p class="hub-intro">Гиды по досугу, рекомендации на выходные и статьи о культуре от ТОП Афиша. Всё самое интересное о концертах, спектаклях и культурной жизни Израиля.</p>
+    <nav class="mag-jump">${magGroups.map(g => `<a href="#${g.id}">${g.name}</a>`).join('')}<a href="/magazine/news/">Новости</a></nav>
+    ${magGroups.map(g => `<h2 class="mag-section-title" id="${g.id}">${g.name}</h2>
+    <div class="mag-grid">${g.list.map(magCard).join('\n')}</div>`).join('\n')}
     ${LANDING_PAGES.length ? `<h2 class="mag-section-title">Популярные подборки</h2>
     <div class="mag-grid">${LANDING_PAGES.map(p => `
       <article class="mag-card">
@@ -2181,9 +2191,6 @@ function buildMagazine(shows) {
           <a class="mag-card-link" href="${esc(p.url)}">Читать далее ›</a>
         </div>
       </article>`).join('\n')}</div>` : ''}
-    <nav class="mag-subnav"><a class="mag-subnav-link" href="/magazine/news/">📰 Новости и обновления ›</a></nav>
-    <h2 class="mag-section-title">Статьи и гиды</h2>
-    <div class="mag-grid">${cardsHtml}</div>
   </div>
 </article>`;
   const idxHtml = page({
@@ -2547,11 +2554,28 @@ function enrichmentSection(show) {
 const NEW_YEAR_HUB = `/magazine/${encodeURI('Новый-год-2027-в-Израиле-куда-пойти')}/`;
 function newYearBannerOn() { const d = ymdStr(israelToday()); return d >= '2026-12-01' && d <= '2027-01-01'; }
 
+// אזור "מהמגזין" בדף הבית: שלושה מדריכים שמתחלפים מדי יום. המגזין נבנה אחרי דף הבית, לכן ממלאים את המקום השמור אחריו
+const HOME_MAG_SLOT = '<!--home-mag-->';
+function fillHomeMagazine() {
+  const f = path.join(BRAND.outDir, 'index.html');
+  const pool = MAGAZINE_ARTICLES.filter(a => a.evergreen && a.image).sort((a, b) => a.slug.localeCompare(b.slug));
+  const day = Math.floor(Date.parse(ymdStr(israelToday())) / 864e5);
+  const picks = pool.length <= 3 ? pool : [0, 1, 2].map(i => pool[(day * 3 + i) % pool.length]);
+  const block = picks.length ? `<section class="home-mag" id="home-mag">
+      <div class="home-mag-head"><h2 class="section-title">Из журнала</h2><a href="/magazine/">Все статьи ›</a></div>
+      <div class="home-mag-row">${picks.map(a => `
+        <a class="home-mag-card" href="${esc(a.url)}"><img loading="lazy" src="${esc(a.image)}" alt=""><strong>${escText(a.title)}</strong><span>${escText(a.description)}</span></a>`).join('')}
+      </div>
+    </section>` : '';
+  fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(HOME_MAG_SLOT, () => block), 'utf8');
+}
+
 function buildIndex(shows) {
   const sections = [...new Set(shows.map(s => s.section).filter(Boolean))];
   const cities = [...new Set(shows.flatMap(s => (s.Seances || []).map(z => z.city)).filter(Boolean))];
 
-  const cards = shows.map(showCard).join('\n');
+  const cardList = shows.map(showCard);
+  const cards = [...cardList.slice(0, 3), HOME_MAG_SLOT, ...cardList.slice(3)].join('\n');
 
   const sectionChips = sections.map(s =>
     `<button class="chip" data-filter="section" data-value="${esc(s)}">${escText(s)}</button>`).join('');
@@ -2580,9 +2604,10 @@ function buildIndex(shows) {
   const body = `
 <section class="hero">
   <div class="wrap hero-inner">
-    <p class="hero-eyebrow">${esc(BRAND.tagline)}</p>
-    <h1 class="hero-title">Билеты на концерты и спектакли: сегодня, на неделе и по датам 2026</h1>
-    <p class="hero-sub">Мы собираем для вас все ведущие концерты, спектакли и мероприятия Израиля. Выбирайте по дате, городу или категории и покупайте билеты быстро и безопасно.</p>
+    <p class="hero-eyebrow">ТОП Афиша · гид по культуре и досугу</p>
+    <h1 class="hero-title">${escText(BRAND.tagline)} <small>Билеты на концерты и спектакли: сегодня, на неделе и по датам</small></h1>
+    <p class="hero-sub">${escText(BRAND.identity)} ${escText(BRAND.role)}</p>
+    <p class="hero-sub"><a href="/magazine/"><strong>Журнал о культуре: статьи и гиды ›</strong></a></p>
     ${newYearBannerOn() ? `<p class="hero-sub"><a href="${NEW_YEAR_HUB}"><strong>Новый год 2027 в Израиле: куда пойти ›</strong></a></p>` : ''}
     <div class="search-box">
       <input id="q" type="search" placeholder="Поиск мероприятия, артиста или категории…" autocomplete="off" aria-label="Поиск мероприятия">
@@ -2660,7 +2685,7 @@ function buildIndex(shows) {
         '@id': BRAND.domain + '/#website',
         url: BRAND.domain + '/',
         name: BRAND.nameHe,
-        description: 'Портал ведущих концертов, спектаклей и мероприятий в Израиле',
+        description: BRAND.identity,
         inLanguage: 'ru',
         potentialAction: {
           '@type': 'SearchAction',
@@ -2676,6 +2701,7 @@ function buildIndex(shows) {
         '@id': BRAND.domain + '/#organization',
         name: BRAND.nameHe,
         url: BRAND.domain + '/',
+        description: BRAND.identity,
         logo: BRAND.domain + '/assets/logo.svg',
         sameAs: ['https://t.me/topafisha_israel'],
       },
@@ -2683,8 +2709,8 @@ function buildIndex(shows) {
   };
 
   const html = page({
-    title: `${BRAND.nameHe} | Билеты на концерты, спектакли и мероприятия в Израиле`,
-    description: 'ТОП Афиша собирает для вас ведущие концерты, спектакли и мероприятия Израиля. Быстрый поиск, актуальные даты и безопасная покупка билетов.',
+    title: `${BRAND.nameHe} | Билеты на концерты, спектакли и события в Израиле`,
+    description: 'Гид по культурной жизни Израиля на русском языке: концерты, спектакли и события по датам и городам. Актуальные даты и цены, билеты и журнал о культуре.',
     canonical: BRAND.domain + '/',
     head: `<script type="application/ld+json">${JSON.stringify(siteSchema)}</script>`,
     body,
@@ -2692,7 +2718,7 @@ function buildIndex(shows) {
   });
 
   fs.writeFileSync(path.join(BRAND.outDir, 'index.html'), html, 'utf8');
-  build404(body);
+  build404(body.replace(HOME_MAG_SLOT, ''));
 }
 
 // עמוד 404: אותו חיפוש וסינון של דף הבית + "מופעים דומים" לפי הכתובת הישנה (קטגוריה + מילים מהסלאג).
@@ -3210,7 +3236,7 @@ function buildLlmsTxt(shows) {
   const ddmm = d => { const [y, m, dd] = String(d).split('-'); return `${+dd}.${+m}.${y}`; };
   const txt = `# ${BRAND.nameHe} (topafisha.co.il)
 
-> Афиша Израиля на русском языке: концерты, спектакли, детские спектакли, балет, опера, стендап и выставки по всей стране (мероприятий в афише: ${shows.length}). Даты, залы и цены обновляются из официальной кассы дважды в день. Билеты заказываются на официальной кассе, ссылка есть на странице каждого мероприятия. Версия на иврите: ${BRAND.altSite}
+> ${BRAND.identity} В афише: концерты, спектакли, детские спектакли, балет, опера, стендап и выставки по всей стране (мероприятий в афише: ${shows.length}). Даты, залы и цены обновляются из официальной кассы дважды в день. Билеты заказываются на официальной кассе, ссылка есть на странице каждого мероприятия. Версия на иврите: ${BRAND.altSite}
 
 ## Главные разделы
 - [Главная](${BRAND.domain}/): вся афиша с фильтрами по дате, городу и жанру
@@ -3338,6 +3364,22 @@ img{max-width:100%;display:block}
 }
 .results-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:18px;gap:12px;flex-wrap:wrap}
 .section-title{font-size:24px;margin:0;font-weight:800}
+.hero-title small{display:block;font-size:.5em;font-weight:700;line-height:1.35;margin-top:12px;color:var(--plum)}
+#grid{grid-auto-flow:dense}
+.home-mag{grid-column:1/-1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:20px}
+.home-mag[hidden]{display:none}
+.home-mag-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:14px}
+.home-mag-head a{color:var(--plum);font-weight:700;font-size:15px;white-space:nowrap}
+.home-mag-row{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.home-mag-card{display:flex;flex-direction:column;gap:6px;color:inherit;text-decoration:none;min-width:0}
+.home-mag-card img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;background:#efe9e2}
+.home-mag-card strong{font-size:17px;line-height:1.35}
+.home-mag-card:hover strong{color:var(--plum)}
+.home-mag-card span{color:var(--muted);font-size:14px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+@media(max-width:720px){.home-mag{padding:16px}.home-mag-row{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:78%;overflow-x:auto;scroll-snap-type:x mandatory;gap:14px;padding-bottom:6px}.home-mag-card{scroll-snap-align:start}}
+.mag-jump{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 22px}
+.mag-jump a{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:8px 16px;font-weight:700;font-size:15px;color:var(--plum);text-decoration:none}
+.mag-index .mag-section-title{scroll-margin-top:84px}
 .results-count{color:var(--muted);font-weight:600}
 
 /* grid + cards */
@@ -3799,6 +3841,8 @@ const APP_JS = `(function(){
     });
     if(countEl) countEl.textContent='Найдено: '+matched;
     if(emptyEl) emptyEl.hidden=matched>0;
+    var hm=document.getElementById('home-mag');
+    if(hm) hm.hidden=!!(t||state.section||state.city||state.venue||(state.date&&state.date!=='all'));
     if(loadMoreWrap){
       var more=matched-rendered;
       loadMoreWrap.hidden=!(more>0);
@@ -4079,6 +4123,7 @@ function run() {
   const venuePageCount = buildVenuePages();
   const landingCount = buildLandingPages(shows);
   const magazineCount = buildMagazine(shows);
+  fillHomeMagazine();
   const newsCount = buildNews(shows);
   buildRedirects(shows);
   writeIdsMap(shows);
