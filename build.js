@@ -2618,6 +2618,7 @@ function buildIndex(shows) {
       <button type="button" class="chip" data-filter="date" data-value="weekend" aria-pressed="false" title="С четверга по субботу">Выходные</button>
       <button type="button" class="chip" data-filter="date" data-value="this-month" aria-pressed="false" title="Ближайший месяц">30 дней</button>
     </div>
+    <script>(function(){var d=document.querySelector('.date-quick');d.addEventListener('click',function(e){var b=e.target.closest('.chip');if(!b||window.__appReady)return;var p=window.__dq;if(p)p.classList.remove('is-active');window.__dq=p===b?null:b;if(window.__dq)b.classList.add('is-active');});})();</script>
   </div>
 </section>
 
@@ -3952,6 +3953,13 @@ const APP_JS = `(function(){
   applyHash();
 
   apply();
+
+  // לחיצה על כפתור תאריך מהיר שקדמה לטעינת הקובץ הזה
+  window.__appReady=true;
+  if(window.__dq){
+    if(window.__dq.getAttribute('data-value')===state.date) state.date='all';
+    window.__dq.click();
+  }
 })();
 (function(){
   var btn=document.getElementById('filters-toggle'),panel=document.getElementById('filters-panel');
