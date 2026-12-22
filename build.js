@@ -809,6 +809,8 @@ function buildHubPages(shows) {
       { name: cfg.h1, url: canonical },
     ]);
     const cards = matched.map(showCard).join('\n');
+    // Страница прошедшего года без событий: без 404, с noindex и ссылкой на текущий год
+    const pastYear = /^year-\d{4}$/.test(cfg.when) && Number(cfg.when.slice(5)) < CUR_YEAR;
 
     const body = `
 <article class="hub">
@@ -819,11 +821,11 @@ function buildHubPages(shows) {
     <div class="results-head">
       <span class="results-count">Найдено: ${matched.length}</span>
     </div>
-    ${matched.length ? `<div class="grid">\n${cards}\n</div>` : hubEmpty()}
+    ${matched.length ? `<div class="grid">\n${cards}\n</div>` : pastYear ? `<p class="hub-intro">${cfg.when.slice(5)} год закончился. <a href="/афиша-${CUR_YEAR}">Афиша на ${CUR_YEAR} год ›</a></p>` : hubEmpty()}
   </div>
 </article>`;
 
-    const html = page({ title: cfg.title, description: cfg.desc, canonical, head: crumb, body });
+    const html = page({ title: cfg.title, description: cfg.desc, canonical, head: crumb + (pastYear && !matched.length ? '\n<meta name="robots" content="noindex, follow">' : ''), body });
     fs.writeFileSync(path.join(BRAND.outDir, `${cfg.slug}.html`), html, 'utf8');
     results[cfg.slug] = matched.length;
   });
@@ -1293,7 +1295,7 @@ function buildGenrePages(shows) {
     const url = `/${slug}/`;
     const canonical = BRAND.domain + url;
     const h1 = `${section}: билеты и афиша в Израиле`;
-    const title = `${section} — билеты и афиша ${CUR_YEAR} | ТОП Афиша`;
+    const title = `${section}: билеты и афиша ${CUR_YEAR} | ТОП Афиша`;
     const desc = `Все мероприятия в категории «${section}» в Израиле в одном месте. Актуальные даты, залы, цены и безопасная покупка билетов.`;
     const aiLede = `В этом разделе собраны ${list.length} мероприятий в категории «${section}», которые проходят в Израиле, с актуальными датами, залами и ценами. Билеты на все события можно заказать прямо на странице.`;
     const cards = list.map(showCard).join('\n');
@@ -2514,7 +2516,7 @@ function buildLandingPages(shows) {
       title: def.title + ' | ТОП Афиша',
       description: def.desc,
       canonical,
-      head: crumb + `\n<script type="application/ld+json">${JSON.stringify(itemList)}</script>`,
+      head: crumb + `\n<script type="application/ld+json">${JSON.stringify(itemList)}</script>` + (matched.length ? '' : '\n<meta name="robots" content="noindex, follow">'),
       body,
     });
     const dir = path.join(BRAND.outDir, 'magazine', def.slug);
