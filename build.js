@@ -890,6 +890,20 @@ const ruPlural = (n, one, few, many) => {
 };
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
+// Копия события для страницы одного места (зал или город): только будущие сеансы там, с их датой, городом и ценой.
+// Без этого карточка показывает ближайший сеанс по стране, даже если он в другом зале. null, если сеансов здесь нет.
+function showAt(show, seanceOk) {
+  const t = ilIso();
+  const win = (show.Seances || []).filter(x => x.date >= t && seanceOk(x))
+    .sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
+  if (!win.length) return null;
+  const mins = win.map(x => Number(x.priceMin)).filter(n => n > 0);
+  const maxs = win.map(x => Number(x.priceMax)).filter(n => n > 0);
+  return { ...show, Seances: win, dateFrom: win[0].date,
+    priceMin: mins.length ? Math.min(...mins) : show.priceMin,
+    priceMax: maxs.length ? Math.max(...maxs) : show.priceMax };
+}
+
 // Ближайшие живые события города: по дате ближайшего сеанса в этом городе
 function cityShows(shows, city) {
   const t = todayIso();
@@ -897,7 +911,7 @@ function cityShows(shows, city) {
     .map(s => ({ s, next: (s.Seances || []).filter(x => x.city === city && x.date >= t).map(x => x.date).sort()[0] }))
     .filter(x => x.next && !showSoldOut(x.s))
     .sort((a, b) => a.next.localeCompare(b.next))
-    .map(x => ({ show: x.s, next: x.next }));
+    .map(x => ({ show: x.s, next: x.next, at: showAt(x.s, z => z.city === city) }));
 }
 
 // Вводный абзац из данных фида: число событий, залы, жанры, ближайшее событие
@@ -950,7 +964,7 @@ function buildCityPages(shows) {
       { name: cfg.h1, url: canonical },
     ]);
     const cards = list.map((x, i) => {
-      const c = showCard(x.show);
+      const c = showCard(x.at || x.show);
       return i < CITY_FIRST ? c : c.replace('<article class="card', '<article class="card is-more');
     }).join('\n');
     const more = list.length > CITY_FIRST
@@ -995,7 +1009,7 @@ function cityMoreSection(show) {
   return `<section class="wrap related city-more">
     <h2 class="section-title">Ещё ${escText(cfg.inForm)}</h2>
     <div class="grid">
-${list.slice(0, 5).map(x => showCard(x.show)).join('\n')}
+${list.slice(0, 5).map(x => showCard(x.at || x.show)).join('\n')}
     </div>
     ${list.length > 5 ? `<p class="hanukkah-hub-link"><a href="/${cfg.slug}/">Все мероприятия ${escText(cfg.inForm)} (${list.length}) ›</a></p>` : ''}
   </section>`;
@@ -1025,14 +1039,14 @@ const nextSaturdayIso = () => {
 // Список «событие + ближайший подходящий сеанс», по дате
 function kidsList(shows, seanceOk) {
   return shows.filter(s => isKidsShow(s) && !showSoldOut(s))
-    .map(s => ({ show: s, next: (s.Seances || []).filter(seanceOk).map(x => x.date).sort()[0] }))
+    .map(s => ({ show: s, next: (s.Seances || []).filter(seanceOk).map(x => x.date).sort()[0], at: showAt(s, seanceOk) }))
     .filter(x => x.next)
     .sort((a, b) => a.next.localeCompare(b.next));
 }
 
 function kidsCards(list) {
   const cards = list.map((x, i) => {
-    const c = showCard(x.show);
+    const c = showCard(x.at || x.show);
     return i < CITY_FIRST ? c : c.replace('<article class="card', '<article class="card is-more');
   }).join('\n');
   const more = list.length > CITY_FIRST
@@ -1482,7 +1496,12 @@ function buildArtistPages() {
 function buildVenuePages() {
   VENUE_REGISTRY.forEach(v => {
     const canonical = `${BRAND.domain}${v.url}`;
-    const cards = v.shows.map(showCard).join('\n');
+    // только сеансы в этом зале, по порядку дат здесь
+    const list = v.shows.map(s => showAt(s, z => z.hall === v.hall)).filter(Boolean)
+      .sort((a, b) => a.dateFrom.localeCompare(b.dateFrom));
+    const cards = list.map(showCard).join('\n');
+    const nextUp = list.find(s => !showSoldOut(s));
+    const nWord = k => `${k} ${ruPlural(k, 'ближайшее мероприятие', 'ближайших мероприятия', 'ближайших мероприятий')}`;
     const crumb = breadcrumbSchema([
       { name: 'Главная', url: BRAND.domain + '/' },
       { name: v.hall, url: canonical },
@@ -1500,7 +1519,7 @@ function buildVenuePages() {
       },
     };
     const loc = [v.address, v.city].filter(Boolean).join(', ');
-    const aiLede = `В этом разделе собраны ${v.shows.length} ближайших мероприятий в зале ${v.hall}${v.city ? `, ${v.city}` : ''}, с актуальными датами, ценами и билетами. Билеты на все события можно заказать прямо на странице.`;
+    const aiLede = `${list.length ? `На этой странице: ${nWord(list.length)}` : 'На этой странице появятся ближайшие мероприятия'} в зале ${v.hall}${v.city ? `, ${v.city}` : ''}, с датами, ценами и билетами. Билеты на все события можно заказать прямо на странице.`;
     const body = `
 <article class="hub">
   <div class="wrap">
@@ -1509,15 +1528,16 @@ function buildVenuePages() {
     <p class="show-lead">${escText(aiLede)}</p>
     <p class="genre-guides">Перед выбором мест: <a href="/magazine/гид-по-залам-где-лучше-сидеть/">гид по залам, где лучше сидеть ›</a></p>
     <p class="hub-intro">Афиша ближайших мероприятий в зале ${escText(v.hall)}${loc ? ' · ' + escText(loc) : ''}. Актуальные даты, цены и билеты в реальном времени.</p>
-    <div class="results-head"><span class="results-count">Найдено: ${v.shows.length}</span></div>
-    ${v.shows.length ? `<div class="grid" id="results">\n${cards}\n</div>` : hubEmpty()}
+    ${nextUp ? `<p class="hub-intro">Ближайшее событие: <a href="${esc(nextUp._url)}">${escText(ruTitle(nextUp.name))}</a>, ${formatDate(nextUp.dateFrom)}.</p>` : ''}
+    <div class="results-head"><span class="results-count">Найдено: ${list.length}</span></div>
+    ${list.length ? `<div class="grid" id="results">\n${cards}\n</div>` : hubEmpty()}
   </div>
 </article>
-${v.shows.length ? HUB_STICKY : ''}`;
+${list.length ? HUB_STICKY : ''}`;
     const html = page({
-      title: `${v.hall} — афиша и билеты | ТОП Афиша`,
-      description: clipDesc(v.shows.length
-        ? `${v.hall}${v.city ? ', ' + v.city : ''}: ${v.shows.length} ближайш${v.shows.length === 1 ? 'ее мероприятие' : 'их мероприятий'}, в том числе ${v.shows.slice(0, 3).map(s => s.name).join(', ')}. Даты, цены и билеты.`
+      title: `${v.hall}: афиша и билеты | ТОП Афиша`,
+      description: clipDesc(list.length
+        ? `${v.hall}${v.city ? ', ' + v.city : ''}: ${nWord(list.length)}, в том числе ${list.slice(0, 3).map(s => s.name).join(', ')}. Даты, цены и билеты.`
         : `Афиша зала ${v.hall}${v.city ? ', ' + v.city : ''}: даты, цены и билеты на ближайшие мероприятия.`),
       canonical,
       head: crumb + `\n<script type="application/ld+json">${JSON.stringify(placeSchema)}</script>`,
@@ -2958,7 +2978,9 @@ function loadEndedShows(liveShows) {
     .map(([, a]) => a.show);
   const ended = normalizeShows(raw);
   assignShowUrls(ended);
-  return ended;
+  // живое событие с тем же названием и адресом (новый id в фиде): страница «завершено» его не перезаписывает
+  const liveUrls = new Set(liveShows.map(x => x._url));
+  return ended.filter(s => !liveUrls.has(s._url));
 }
 // מופע שהסתיים בלי תוכן ייחודי, כשאותה הפקה עדיין בלוח במועדים אחרים (למשל אותו מופע באולם אחר):
 // עמוד "הסתיים" שמפנה להפקות החיות, ל-90 יום. כל השאר מקבלים הפניה לקטגוריה.
